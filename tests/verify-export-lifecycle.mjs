@@ -558,6 +558,8 @@ const holder=(line)=>({command:99,commandRaw:'comment',content:'',args:[],startL
   const queueSource=fs.readFileSync(path.join(root,'src','QueueService.cs'),'utf8');
   const jobSource=fs.readFileSync(path.join(root,'src','JobRunner.cs'),'utf8');
   const coreSource=fs.readFileSync(path.join(root,'src','Core.cs'),'utf8');
+  const gpuRawSource=fs.readFileSync(path.join(root,'src','GpuRawExport.cs'),'utf8');
+  const subtitleSource=fs.readFileSync(path.join(root,'src','SubtitleWorkflow.cs'),'utf8');
   new vm.Script(uiSource,{filename:'export-component.js'});
   new vm.Script(menuSource,{filename:'menu-actions.js'});
   new vm.Script(toolbarSource,{filename:'toolbar.js'});
@@ -584,6 +586,25 @@ const holder=(line)=>({command:99,commandRaw:'comment',content:'',args:[],startL
   assert.ok(layerSource.includes('"prores_ks"')&&layerSource.includes('"yuva444p10le"'),'transparent layer exports must use an alpha-capable encoder');
   assert.ok(layerSource.includes('ExportAudio(object timing,object bounds'),'audio-only export must reuse the planned WebGAL audio timeline');
   assert.ok(jobSource.includes('LayerExport.IsAudio(request)')&&jobSource.includes('"webgal-audio"'),'job runner must short-circuit video rendering for audio-only exports');
+  assert.ok(coreSource.includes('"hevc_nvenc"')&&coreSource.includes('"hevc_amf"')&&coreSource.includes('"hevc_qsv"')&&coreSource.includes('"libx265"'),'GPU encoding must support hardware and CPU H.265 / HEVC encoders');
+  assert.ok(coreSource.includes('public static string CpuFallbackCodec(string codec)')&&jobSource.includes('GpuEncoding.CpuFallbackCodec(from)'),'hardware encoder fallback must preserve the active H.264 or H.265 codec family');
+  assert.ok(coreSource.includes('public static bool IsHevc(string codec)')&&subtitleSource.includes('GpuEncoding.CpuFallbackCodec(codec)'),'subtitle burn fallback must stay inside the selected codec family');
+  assert.ok(uiSource.includes("videoCodec:'h264'")&&uiSource.includes("['hevc','H.265 / HEVC']"),'export UI must allow selecting H.265 / HEVC alongside H.264');
+  // Review #2: capability detection must be lazy. /api/config keeps the H.264 probe only and the
+  // browser asks for HEVC after the user selects it, never while the panel is opening.
+  assert.ok(queueSource.includes('if(r.Path=="/api/codec-probe"&&r.Method=="POST")'),'the service must expose a dedicated codec probe for on-demand H.265 detection');
+  const configRoute=queueSource.slice(queueSource.indexOf('/api/config'),queueSource.indexOf('/api/jobs"&&r.Method=="GET"'));
+  assert.equal((configRoute.match(/ResolveCodec\(/g)||[]).length,1,'GET /api/config must keep probing H.264 only and never detect H.265 while the panel opens');
+  assert.ok(!configRoute.includes('recommendedHevcCodec'),'GET /api/config must not carry an H.265 recommendation');
+  assert.ok(uiSource.includes('[recommendedHevcCodec,setRecommendedHevcCodec]=R.useState(null)')&&uiSource.includes('setRecommendedHevcCodec(null)'),'the export UI must start with no H.265 answer and re-arm the probe when the panel reconnects');
+  assert.ok(uiSource.includes("(settings.videoCodec||'h264')==='hevc'")&&uiSource.includes('/api/codec-probe'),'the H.265 probe must be triggered by the H.265 selection, not by opening the panel');
+  // Review #3: -threads cannot bound the libx265 worker pool, so pools/frame-threads and the
+  // CPU fallback slot count are pinned explicitly.
+  assert.ok(coreSource.includes('pools="+threads')&&coreSource.includes('frame-threads="+Math.Min(2,threads)'),'CPU H.265 must bound the libx265 worker pool through -x265-params instead of relying on -threads');
+  assert.ok(coreSource.includes('static string X265ThreadParams(int cpuThreads)'),'the encoder argument builder must derive its x265 thread budget from the worker plan');
+  assert.ok(coreSource.includes('public static int CpuWorkerCap(int cores)')&&jobSource.includes('GpuEncoding.CpuWorkerCap(Environment.ProcessorCount)'),'CPU H.265 fallback must cap concurrent segments against the logical core count');
+  assert.ok(jobSource.includes('J.D(request)["cpuEncoderThreads"]=GpuEncoding.CpuEncoderThreads(effectiveWorkers,Environment.ProcessorCount)'),'the job runner must hand each CPU H.265 segment its own thread budget');
+  assert.ok(gpuRawSource.includes('J.N(request,"cpuEncoderThreads"'),'GPU raw segments must consume the planned CPU encoder thread budget');
 }
 
 console.log('Export lifecycle regression checks passed.');
