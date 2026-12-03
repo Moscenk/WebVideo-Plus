@@ -596,8 +596,11 @@ const holder=(line)=>({command:99,commandRaw:'comment',content:'',args:[],startL
   const configRoute=queueSource.slice(queueSource.indexOf('/api/config'),queueSource.indexOf('/api/jobs"&&r.Method=="GET"'));
   assert.equal((configRoute.match(/ResolveCodec\(/g)||[]).length,1,'GET /api/config must keep probing H.264 only and never detect H.265 while the panel opens');
   assert.ok(!configRoute.includes('recommendedHevcCodec'),'GET /api/config must not carry an H.265 recommendation');
-  assert.ok(uiSource.includes('[recommendedHevcCodec,setRecommendedHevcCodec]=R.useState(null)')&&uiSource.includes('setRecommendedHevcCodec(null)'),'the export UI must start with no H.265 answer and re-arm the probe when the panel reconnects');
-  assert.ok(uiSource.includes("(settings.videoCodec||'h264')==='hevc'")&&uiSource.includes('/api/codec-probe'),'the H.265 probe must be triggered by the H.265 selection, not by opening the panel');
+  assert.ok(uiSource.includes('[recommendedHevcCodec,setRecommendedHevcCodec]=R.useState(null)'),'the export UI must start with no H.265 answer');
+  assert.ok(uiSource.includes('hevcProbeRef.current={key:null,codec:null,error:null,inFlight:false}'),'the export UI must re-arm the probe when the panel reconnects');
+  assert.ok(uiSource.includes('function hevcProbeStep(state,env)'),'the panel must route the H.265 probe through one testable decision helper');
+  assert.ok(uiSource.includes("call('/api/codec-probe',{videoCodec:'hevc'"),'every maintenance line must POST the probe as a JSON body');
+  assert.ok(!uiSource.includes('/api/codec-probe?'),'the probe must not use a query string, which the service never accepted');
   // Review #3: -threads cannot bound the libx265 worker pool, so pools/frame-threads and the
   // CPU fallback slot count are pinned explicitly.
   assert.ok(coreSource.includes('pools="+threads')&&coreSource.includes('frame-threads="+Math.Min(2,threads)'),'CPU H.265 must bound the libx265 worker pool through -x265-params instead of relying on -threads');
