@@ -597,7 +597,7 @@ const holder=(line)=>({command:99,commandRaw:'comment',content:'',args:[],startL
   assert.equal((configRoute.match(/ResolveCodec\(/g)||[]).length,1,'GET /api/config must keep probing H.264 only and never detect H.265 while the panel opens');
   assert.ok(!configRoute.includes('recommendedHevcCodec'),'GET /api/config must not carry an H.265 recommendation');
   assert.ok(uiSource.includes('[recommendedHevcCodec,setRecommendedHevcCodec]=R.useState(null)'),'the export UI must start with no H.265 answer');
-  assert.ok(uiSource.includes('hevcProbeRef.current={key:null,codec:null,error:null,inFlight:false}'),'the export UI must re-arm the probe when the panel reconnects');
+  assert.ok(uiSource.includes('hevcProbeRef.current={key:null,codec:null,error:null,inFlight:false,seq:hevcProbeRef.current.seq||0}'),'the export UI must re-arm the probe when the panel reconnects while keeping the monotonic sequence');
   assert.ok(uiSource.includes('function hevcProbeStep(state,env)'),'the panel must route the H.265 probe through one testable decision helper');
   assert.ok(uiSource.includes("call('/api/codec-probe',{videoCodec:'hevc'"),'every maintenance line must POST the probe as a JSON body');
   assert.ok(!uiSource.includes('/api/codec-probe?'),'the probe must not use a query string, which the service never accepted');

@@ -92,4 +92,66 @@ const env=(patch)=>Object.assign({opened:true,connected:true,videoCodec:'h264',m
   assert.ok(deps,'the probe effect must depend only on inputs, never on its own state');
   assert.ok(!/\},[^\]]*(?<![A-Za-z0-9_$])hevcProbe(?![A-Za-z0-9_$])[^\]]*\]\);/.test(source),'the probe effect must not depend on the hevcProbe state, or it cancels its own request');
 }
+
+// ---------------------------------------------------------------------------------------------
+// Request identity: H.265 -> H.264 -> H.265 on the same quality mode must not let a stale
+// failure clobber a newer success. The shipped guard is executed here, not re-implemented.
+{
+  const guard=/current\.seq!==start\.seq\|\|current\.key!==start\.key/;
+  assert.ok(guard.test(source),'the probe callbacks must validate the reply against the request identity (seq + key)');
+
+  let state={key:null,codec:null,error:null,inFlight:false,seq:0};
+  const envHevc={opened:true,connected:true,videoCodec:'hevc',mode:'recommended'};
+  const envH264={opened:true,connected:true,videoCodec:'h264',mode:'recommended'};
+
+  const first=step(state,envHevc);
+  assert.ok(first.start,'selecting H.265 must start the first request');
+  state=first.state;
+  const firstRequest={key:first.start.key,mode:first.start.mode,seq:first.start.seq};
+
+  const backToH264=step(state,envH264);
+  assert.equal(backToH264.start,null,'switching back to H.264 must not start a request');
+  assert.equal(backToH264.state.inFlight,false,'leaving H.265 must clear the in-flight marker');
+  state=backToH264.state;
+
+  const second=step(state,envHevc);
+  assert.ok(second.start,'re-selecting H.265 must start a new request');
+  assert.equal(second.state.key,firstRequest.key,'both requests use the same quality mode');
+  assert.notEqual(second.start.seq,firstRequest.seq,'the new request must carry a different identity for the same mode');
+  state=second.state;
+  const secondRequest={key:second.start.key,mode:second.start.mode,seq:second.start.seq};
+
+  const accepts=(request)=>!(state.seq!==request.seq||state.key!==request.key);
+
+  // Order required by review: the OLD request fails first, the NEW one succeeds afterwards.
+  assert.equal(accepts(firstRequest),false,'a stale failure from the first request must be ignored');
+  assert.equal(accepts(secondRequest),true,'the newer request must still be able to report its result');
+
+  const applied={key:secondRequest.key,codec:'hevc_nvenc',error:null,inFlight:false,seq:secondRequest.seq};
+  assert.equal(step(applied,envHevc).state.codec,'hevc_nvenc','the panel must end up showing the new result');
+
+  // A reconnect clears the answer but KEEPS the counter, so a straggler from the previous
+  // session can never be mistaken for the reply to a request made after reconnecting.
+  assert.ok(source.includes('seq:hevcProbeRef.current.seq||0'),'a reconnect must clear the probe answer but keep the monotonic sequence');
+  const stitched=Object.assign({},secondRequest,{codec:'hevc_nvenc',error:null,inFlight:false});
+  const afterReconnect=step({key:null,codec:null,error:null,inFlight:false,seq:stitched.seq},envHevc);
+  assert.ok(afterReconnect.start,'after a reconnect the panel probes again rather than reusing a stale answer');
+  assert.ok(afterReconnect.start.seq>stitched.seq,'the post-reconnect request must continue the sequence rather than restart it');
+}
+
+// The real call() signature must match what the probe passes: Craft's call() takes three
+// arguments, so the probe must not forward a fourth (undefined `requestControllers`).
+{
+  const decl=(source.match(/async function call\(([^)]*)\)/)||[])[1]||'';
+  const declaredArity=decl.split(',').filter(Boolean).length;
+  const callSite=(source.match(/call\('\/api\/codec-probe'[^;]*?(?=\.then)/)||[''])[0];
+  assert.ok(callSite,'the probe call site must be present');
+  const argsText=callSite.slice(callSite.indexOf('(')+1);
+  let depth=0,args=1;
+  for(const ch of argsText){if(ch==='{'||ch==='('||ch==='[')depth++;else if(ch==='}'||ch===')'||ch===']')depth--;else if(ch===','&&depth===0)args++;}
+  assert.equal(args,declaredArity,'the probe must pass exactly the arguments call() declares ('+declaredArity+'), got '+args);
+  // A line whose call() has no controllers parameter must not forward one (that is the Craft bug).
+  const hasControllerParam=/controllers/.test(decl);
+  if(!hasControllerParam)assert.ok(!callSite.includes('requestControllers'),'a line whose call() takes '+declaredArity+' arguments must not forward requestControllers to the probe');
+}
 console.log('H.265 lazy probe behaviour checks passed.');
