@@ -146,7 +146,7 @@ namespace NativeVideo {
    if(codec=="nvenc")args.AddRange(new[]{"-c:v","h264_nvenc","-preset",mode=="quality"?"p5":"p4","-tune","hq","-rc","vbr","-cq",q.ToString(CultureInfo.InvariantCulture),"-b:v","0"});
    else if(codec=="amf")args.AddRange(new[]{"-c:v","h264_amf","-quality",mode=="quality"?"quality":"balanced","-rc","cqp","-qp_i",q.ToString(CultureInfo.InvariantCulture),"-qp_p",q.ToString(CultureInfo.InvariantCulture),"-qp_b",Math.Min(51,q+2).ToString(CultureInfo.InvariantCulture)});
    else if(codec=="qsv")args.AddRange(new[]{"-c:v","h264_qsv","-preset",mode=="quality"?"medium":"veryfast","-global_quality",q.ToString(CultureInfo.InvariantCulture)});
-   else if(codec=="x264")args.AddRange(new[]{"-c:v","libx264","-preset",mode=="quality"?"fast":"veryfast","-crf",q.ToString(CultureInfo.InvariantCulture),"-threads",cpuThreads.ToString(CultureInfo.InvariantCulture)});
+   else if(codec=="x264")args.AddRange(new[]{"-c:v","libx264","-preset",mode=="quality"?"fast":"veryfast","-crf",q.ToString(CultureInfo.InvariantCulture),"-threads","2"});
    else if(codec=="hevc_nvenc")args.AddRange(new[]{"-c:v","hevc_nvenc","-preset",mode=="quality"?"p5":"p4","-tune","hq","-rc","vbr","-cq",q.ToString(CultureInfo.InvariantCulture),"-b:v","0","-tag:v","hvc1"});
    else if(codec=="hevc_amf")args.AddRange(new[]{"-c:v","hevc_amf","-quality",mode=="quality"?"quality":"balanced","-rc","cqp","-qp_i",q.ToString(CultureInfo.InvariantCulture),"-qp_p",q.ToString(CultureInfo.InvariantCulture),"-tag:v","hvc1"});
    else if(codec=="hevc_qsv")args.AddRange(new[]{"-c:v","hevc_qsv","-preset",mode=="quality"?"medium":"veryfast","-global_quality",q.ToString(CultureInfo.InvariantCulture),"-tag:v","hvc1"});
@@ -158,6 +158,8 @@ namespace NativeVideo {
   // Pin pools and frame threads so the CPU fallback cannot spin up one pool per core.
   static string X265ThreadParams(int cpuThreads){int threads=Math.Max(1,cpuThreads);return "log-level=error:pools="+threads.ToString(CultureInfo.InvariantCulture)+":frame-threads="+Math.Min(2,threads).ToString(CultureInfo.InvariantCulture);}
   // Encoder threads one CPU-HEVC segment may use, so slot count x threads stays inside the core budget.
+  // Only libx265 consumes this budget: libx264 keeps its historical fixed -threads 2 so this change
+  // does not alter existing H.264 segment encoding or subtitle burn behaviour.
   public static int CpuEncoderThreads(int slots,int cores){cores=Math.Max(1,cores);slots=Math.Max(1,slots);int share=cores/(slots*2);return Math.Max(1,Math.Min(4,share));}
   // Upper bound for concurrent CPU-HEVC segments: four slots keep the pinned x265 pools near half the cores.
   public static int CpuWorkerCap(int cores){return Math.Max(1,Math.Min(8,Math.Max(1,cores)/4));}
